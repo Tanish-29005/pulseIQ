@@ -1,0 +1,80 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────────────
+  # PulseIQ API
+  # ─────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: pulseiq-api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pulseiq:pulseiq@postgres:5432/pulseiq
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: development
+      DEBUG: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+
+  # ─────────────────────────────────
+  # PostgreSQL
+  # ─────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: pulseiq-postgres
+    environment:
+      POSTGRES_DB: pulseiq
+      POSTGRES_USER: pulseiq
+      POSTGRES_PASSWORD: pulseiq
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulseiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────
+  # Redis (caching + job queue)
+  # ─────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: pulseiq-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─────────────────────────────────
+  # PgAdmin (optional — dev only)
+  # ─────────────────────────────────
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pulseiq-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@pulseiq.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    profiles:
+      - dev
+
+volumes:
+  postgres_data:
